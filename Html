@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>اونو آنلاین</title>
+<script src="/socket.io/socket.io.js"></script>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:Tahoma;background:#1a1a2e;color:white;display:flex;justify-content:center;align-items:center;min-height:100vh;padding:10px}
+#app{width:100%;max-width:450px;background:rgba(20,20,40,.9);border-radius:20px;padding:15px}
+.sc{display:none}.sc.active{display:block}
+h2{text-align:center;color:#f9ca24;margin:10px 0}
+input,button{width:100%;padding:12px;margin:5px 0;border-radius:10px;border:none;font-size:16px}
+input{background:rgba(255,255,255,.1);color:white}
+button{background:#00b894;color:white;font-weight:bold;cursor:pointer}
+button.blue{background:#6c5ce7}
+.btn-draw{background:#e17055}
+.code{background:#000;color:#f9ca24;text-align:center;padding:10px;border-radius:10px;font-size:20px;margin:10px 0}
+.players{display:flex;flex-wrap:wrap;gap:5px;justify-content:center;margin:10px 0}
+.player{background:#2c3e50;padding:5px 10px;border-radius:15px;font-size:14px}
+.player.now{background:#f9ca24;color:#000;font-weight:bold}
+.card-big{width:80px;height:110px;border-radius:12px;display:inline-flex;align-items:center;justify-content:center;font-size:28px;font-weight:bold;margin:10px}
+.card-big.red{background:#ff4757}.card-big.blue{background:#3742fa}
+.card-big.green{background:#2ed573}.card-big.yellow{background:#ffa502}
+.card-big.wild{background:#222;color:white}
+.hand{display:flex;flex-wrap:wrap;gap:5px;justify-content:center;min-height:90px;margin:10px 0}
+.card{width:55px;height:80px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:bold;cursor:pointer}
+.card:active{transform:translateY(-8px)}
+.card.red{background:#ff4757}.card.blue{background:#3742fa}
+.card.green{background:#2ed573}.card.yellow{background:#ffa502}
+.card.wild{background:#111;color:white;border:2px solid gold}
+.colors{display:none;text-align:center;margin:10px}
+.dot{width:45px;height:45px;border-radius:50%;display:inline-block;margin:3px;border:3px solid white;cursor:pointer}
+.chat{background:rgba(0,0,0,.3);height:80px;overflow-y:auto;padding:5px;border-radius:10px;margin:10px 0;font-size:13px}
+.chat-row{display:flex;gap:3px}
+.chat-row input{flex:1}.chat-row button{width:auto}
+</style>
+</head>
+<body>
+<div id="app">
+<div id="lobby" class="sc active">
+<h2>🎴 UNO</h2>
+<input id="name" placeholder="اسمت">
+<button onclick="create()">🎯 ساخت بازی</button>
+<input id="code" placeholder="کد بازی">
+<button class="blue" onclick="join()">🚪 ورود</button>
+<p id="err" style="color:red"></p>
+</div>
+<div id="game" class="sc">
+<div class="code" id="roomCode"></div>
+<div id="status"></div>
+<div class="players" id="plist"></div>
+<div style="text-align:center"><div id="topCard" class="card-big"></div></div>
+<button class="btn-draw" id="drawBtn" onclick="draw()">🃏 برداشتن</button>
+<div class="hand" id="hand"></div>
+<div class="colors" id="colors">
+<div class="dot" style="background:#ff4757" onclick="pick('red')"></div>
+<div class="dot" style="background:#3742fa" onclick="pick('blue')"></div>
+<div class="dot" style="background:#2ed573" onclick="pick('green')"></div>
+<div class="dot" style="background:#ffa502" onclick="pick('yellow')"></div>
+</div>
+<div class="chat" id="chat"></div>
+<div class="chat-row"><input id="chatIn" placeholder="پیام..."><button onclick="chat()">📨</button></div>
+</div>
+</div>
+<script>
+const s=io();let rid=null;
+function show(id){document.querySelectorAll('.sc').forEach(e=>e.classList.remove('active'));document.getElementById(id).classList.add('active')}
+function create(){const n=document.getElementById('name').value.trim()||'میزبان';s.emit('createRoom',n)}
+function join(){const c=document.getElementById('code').value.trim().toUpperCase();const n=document.getElementById('name').value.trim()||'بازیکن';s.emit('joinRoom',{roomId:c,playerName:n})}
+s.on('roomCreated',r=>{rid=r;document.getElementById('roomCode').innerText='🎮 کد: '+r;show('game')})
+s.on('error',m=>{document.getElementById('err').innerText=m})
+s.on('gameState',st=>{
+document.getElementById('plist').innerHTML=st.players.map(p=>'<span class="player'+(p.id===st.currentPlayer?' now':'')+'">'+p.name+' ('+p.cardCount+'🃏)</span>').join('');
+let tc=st.topCard;
+document.getElementById('topCard').className='card-big '+(tc.chosenColor||tc.color);
+document.getElementById('topCard').innerText=tc.value+(tc.chosenColor?' ('+tc.chosenColor+')':'');
+let hd=document.getElementById('hand');hd.innerHTML='';
+if(st.hand)st.hand.forEach((c,i)=>{let d=document.createElement('div');d.className='card '+c.color;d.innerText=c.value;d.onclick=()=>play(i);hd.appendChild(d)});
+document.getElementById('status').innerText=st.winner?'🏆 برنده: '+st.players.find(p=>p.id===st.winner)?.name:(st.awaitingColor&&st.awaitingColor===s.id?'🎨 رنگ رو انتخاب کن':(st.currentPlayer===s.id?'👈 نوبت توئه':'⏳ منتظر بمون'));
+document.getElementById('colors').style.display=(st.awaitingColor===s.id)?'block':'none';
+document.getElementById('drawBtn').style.display=(st.currentPlayer===s.id&&!st.awaitingColor)?'block':'none';
+});
+function play(i){s.emit('playCard',{roomId:rid,cardIndex:i})}
+function pick(c){s.emit('playCard',{roomId:rid,cardIndex:-1,chosenColor:c});document.getElementById('colors').style.display='none'}
+function draw(){s.emit('drawCard',rid)}
+function chat(){let i=document.getElementById('chatIn');s.emit('chat',{roomId:rid,text:i.value});i.value=''}
+s.on('chatMessage',d=>{let b=document.getElementById('chat');b.innerHTML+='<div><b>'+d.from+':</b> '+d.text+'</div>';b.scrollTop=b.scrollHeight})
+</script>
+</body>
+</html>
